@@ -128,6 +128,15 @@ in
     ipc = off
   '';
 
+  # Screen-share portal: hand apps a restore token without ticking "Allow a
+  # restore token" in the picker, so Hex's Annotate (F9) asks for the screen
+  # once and then records it straight away.
+  xdg.configFile."hypr/xdph.conf".text = ''
+    screencopy {
+      allow_token_by_default = true
+    }
+  '';
+
   xdg.configFile."hypr/hyprlock.conf".text = ''
     general {
       disable_loading_bar = true
