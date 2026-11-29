@@ -311,13 +311,15 @@ in
 
         # Hex (voice dictation): Hyprland grants its portal shortcuts no key,
         # so bind them here. Unmodified keys, as Hex recommends (held
-        # modifiers leak into its paste). F8 hold = dictate, F9 = Annotate,
-        # F10 = paste last dictation. F7 toggles Annotate's pen (draw without
-        # holding F9 or clicking the capsule's pen; starts a capture if none).
-        (mkBind "F7" ''hl.dsp.exec_cmd("${lib.getExe config.programs.hex.package} annotate draw")'')
+        # modifiers leak into its paste). F8 hold = dictate, F10 = paste last
+        # dictation. Annotate sits on Print (the ErgoDox's left thumb cluster,
+        # inner top key, otherwise unused); the mouse's front side button
+        # (Razer Viper: forward, mouse:276) toggles its pen, starting a
+        # capture if none runs. Back (mouse:275) stays the browser's.
         (mkBind "F8" ''hl.dsp.global("anomaly.hex:dictation")'')
-        (mkBind "F9" ''hl.dsp.global("anomaly.hex:capture")'')
         (mkBind "F10" ''hl.dsp.global("anomaly.hex:paste-last")'')
+        (mkBind "Print" ''hl.dsp.global("anomaly.hex:capture")'')
+        (mkBind "mouse:276" ''hl.dsp.exec_cmd("${lib.getExe config.programs.hex.package} annotate draw")'')
       ]
       # Top-row digits by scancode: layout-independent on both keyboards.
       # code:10 .. code:19 map to workspaces 1 .. 10.
