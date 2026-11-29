@@ -904,7 +904,17 @@ in
     ./starcraft
     ./summon.nix
     inputs.rollnroll-devtools.homeManagerModules.default
+    inputs.hex.homeManagerModules.hex
   ] ++ summonModules;
+
+  # Hex voice dictation. Started with the uwsm graphical session; on Hyprland
+  # its shortcuts only fire through the binds in hyprland.nix.
+  programs.hex = {
+    enable = true;
+    autostart = true;
+    model = "parakeet_v3";
+    installModel = true;
+  };
 
   programs.summon.enable = true;
   # "T3" in the Super+D launcher: the T3 threads the bar shows as waiting.

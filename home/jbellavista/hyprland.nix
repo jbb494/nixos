@@ -299,6 +299,14 @@ in
 
         (mkBind "${mod} + CTRL + H" ''hl.dsp.workspace.move({ monitor = "-1" })'')
         (mkBind "${mod} + CTRL + L" ''hl.dsp.workspace.move({ monitor = "+1" })'')
+
+        # Hex (voice dictation): Hyprland grants its portal shortcuts no key,
+        # so bind them here. Unmodified keys, as Hex recommends (held
+        # modifiers leak into its paste). F8 hold = dictate, F9 = Annotate,
+        # F10 = paste last dictation.
+        (mkBind "F8" ''hl.dsp.global("anomaly.hex:dictation")'')
+        (mkBind "F9" ''hl.dsp.global("anomaly.hex:capture")'')
+        (mkBind "F10" ''hl.dsp.global("anomaly.hex:paste-last")'')
       ]
       # Top-row digits by scancode: layout-independent on both keyboards.
       # code:10 .. code:19 map to workspaces 1 .. 10.

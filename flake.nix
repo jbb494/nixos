@@ -40,6 +40,14 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # Hex: Anomaly's local voice dictation (+ Annotate, hex CLI/MCP). Follows our
+    # nixpkgs so it links the same glibc as the system's Vulkan drivers.
+    hex = {
+      url = "github:anomalyco/hex";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.home-manager.follows = "home-manager";
+    };
+
     # npm metadata for the newest stable opencode v2 binary. `nix flake update`
     # re-locks it; packages/opencode2.nix reads version + integrity from it.
     opencode2-npm = {

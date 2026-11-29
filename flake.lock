@@ -88,6 +88,29 @@
         "type": "github"
       }
     },
+    "hex": {
+      "inputs": {
+        "home-manager": [
+          "home-manager"
+        ],
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1795964629,
+        "narHash": "sha256-73GJsZXjAY42Uq/+eazikI19SnSwV+d5XY9kQm5hRPs=",
+        "owner": "anomalyco",
+        "repo": "hex",
+        "rev": "2805221ae33d519b1b977e28444ad0a62b030b0b",
+        "type": "github"
+      },
+      "original": {
+        "owner": "anomalyco",
+        "repo": "hex",
+        "type": "github"
+      }
+    },
     "home-manager": {
       "inputs": {
         "nixpkgs": [
@@ -246,6 +269,7 @@
         "claude-desktop": "claude-desktop",
         "disko": "disko",
         "eve-protocol-observatory": "eve-protocol-observatory",
+        "hex": "hex",
         "home-manager": "home-manager",
         "lanzaboote": "lanzaboote",
         "nixpkgs": "nixpkgs",
