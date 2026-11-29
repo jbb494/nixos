@@ -48,10 +48,13 @@
       inputs.home-manager.follows = "home-manager";
     };
 
-    # npm metadata for the newest stable opencode v2 binary. `nix flake update`
-    # re-locks it; packages/opencode2.nix reads version + integrity from it.
+    # npm metadata for one opencode v2 release; packages/opencode2.nix reads
+    # version + integrity from it. Pinned to a version, not /latest: that
+    # document changes with every release and the locked hash then fails
+    # evaluation. To upgrade: bump the version here, `nix flake update
+    # opencode2-npm`. Newest: `npm view @opencode/cli-linux-x64 version`.
     opencode2-npm = {
-      url = "file+https://registry.npmjs.org/@opencode/cli-linux-x64/latest";
+      url = "file+https://registry.npmjs.org/@opencode/cli-linux-x64/2.4.3";
       flake = false;
     };
   };

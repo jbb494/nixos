@@ -222,13 +222,13 @@
     "opencode2-npm": {
       "flake": false,
       "locked": {
-        "narHash": "sha256-/IlXSOirf5vVbtWKnq0AfVNK8a7Df1UQ8mgnUJu7NHg=",
+        "narHash": "sha256-JxbGCtq8P9lJIeI1nJS16/m9s9wgUygiYl8CNsfj1Gg=",
         "type": "file",
-        "url": "https://registry.npmjs.org/@opencode/cli-linux-x64/latest"
+        "url": "https://registry.npmjs.org/@opencode/cli-linux-x64/2.4.3"
       },
       "original": {
         "type": "file",
-        "url": "https://registry.npmjs.org/@opencode/cli-linux-x64/latest"
+        "url": "https://registry.npmjs.org/@opencode/cli-linux-x64/2.4.3"
       }
     },
     "pre-commit": {
