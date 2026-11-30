@@ -98,15 +98,18 @@ let
   # Lua config. `dispatcher` is a raw Lua expression string.
   mkBind = keys: dispatcher: { _args = [ keys (mkLuaInline dispatcher) ]; };
   mkBindFlags = keys: dispatcher: flags: { _args = [ keys (mkLuaInline dispatcher) flags ]; };
-  # Toggles Hex Annotate's pen only while a capture records: a bare
-  # `hex annotate draw` would start a capture (and launch Hex) when idle.
+  # The mouse's back button: toggles Hex Annotate's pen while a capture
+  # records (a bare `hex annotate draw` would start one, launching Hex), and
+  # is Back otherwise. Hyprland's bind swallows the click, so Back goes to
+  # the focused window as the XF86Back key, which browsers take as Back.
   hexPenToggle = pkgs.writeShellApplication {
     name = "hex-pen-toggle";
-    runtimeInputs = [ config.programs.hex.package pkgs.jq ];
+    runtimeInputs = [ config.programs.hex.package pkgs.jq pkgs.wtype ];
     text = ''
       if hex annotate status --json 2>/dev/null | jq -e '.bundle != null' >/dev/null; then
         exec hex annotate draw
       fi
+      exec wtype -k XF86Back
     '';
   };
 in
