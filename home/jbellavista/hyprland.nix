@@ -98,6 +98,17 @@ let
   # Lua config. `dispatcher` is a raw Lua expression string.
   mkBind = keys: dispatcher: { _args = [ keys (mkLuaInline dispatcher) ]; };
   mkBindFlags = keys: dispatcher: flags: { _args = [ keys (mkLuaInline dispatcher) flags ]; };
+  # Toggles Hex Annotate's pen only while a capture records: a bare
+  # `hex annotate draw` would start a capture (and launch Hex) when idle.
+  hexPenToggle = pkgs.writeShellApplication {
+    name = "hex-pen-toggle";
+    runtimeInputs = [ config.programs.hex.package pkgs.jq ];
+    text = ''
+      if hex annotate status --json 2>/dev/null | jq -e '.bundle != null' >/dev/null; then
+        exec hex annotate draw
+      fi
+    '';
+  };
 in
 {
   home.packages = [ jbellavista-shell pkgs.hyprlock pkgs.hyprpaper ];
@@ -311,10 +322,10 @@ in
 
         # Hex Annotate: Print (the ErgoDox's left thumb cluster, inner top
         # key) starts and stops a capture; the mouse's rear thumb button
-        # (Razer Viper: back, mouse:275) toggles its pen. Hyprland grants
+        # (Razer Viper: back, mouse:275) toggles its pen while one records. Hyprland grants
         # Hex's portal shortcuts no key, so only these binds reach it.
         (mkBind "Print" ''hl.dsp.global("anomaly.hex:capture")'')
-        (mkBind "mouse:275" ''hl.dsp.exec_cmd("${lib.getExe config.programs.hex.package} annotate draw")'')
+        (mkBind "mouse:275" ''hl.dsp.exec_cmd("${lib.getExe hexPenToggle}")'')
       ]
       # Top-row digits by scancode: layout-independent on both keyboards.
       # code:10 .. code:19 map to workspaces 1 .. 10.
