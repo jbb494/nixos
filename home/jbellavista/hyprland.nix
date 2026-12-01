@@ -323,11 +323,14 @@ in
         (mkBind "${mod} + CTRL + H" ''hl.dsp.workspace.move({ monitor = "-1" })'')
         (mkBind "${mod} + CTRL + L" ''hl.dsp.workspace.move({ monitor = "+1" })'')
 
-        # Hex Annotate: Print (the ErgoDox's left thumb cluster, inner top
-        # key) starts and stops a capture; the mouse's rear thumb button
-        # (Razer Viper: back, mouse:275) toggles its pen while one records. Hyprland grants
-        # Hex's portal shortcuts no key, so only these binds reach it.
-        (mkBind "Print" ''hl.dsp.global("anomaly.hex:capture")'')
+        # Hex, symmetric on the ErgoDox's thumb clusters (their small lower
+        # keys, Page Up / Page Down, otherwise unused): left Page Up starts and
+        # stops an Annotate capture, right Page Down is hold-to-dictate into
+        # the focused box. The mouse's rear thumb button (Razer Viper: back,
+        # mouse:275) toggles Annotate's pen while a capture records. Hyprland
+        # grants Hex's portal shortcuts no key, so only these binds reach it.
+        (mkBind "Prior" ''hl.dsp.global("anomaly.hex:capture")'')
+        (mkBind "Next" ''hl.dsp.global("anomaly.hex:dictation")'')
         (mkBind "mouse:275" ''hl.dsp.exec_cmd("${lib.getExe hexPenToggle}")'')
       ]
       # Top-row digits by scancode: layout-independent on both keyboards.

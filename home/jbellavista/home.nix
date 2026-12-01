@@ -914,6 +914,9 @@ in
     autostart = true;
     model = "parakeet_v3";
     installModel = true;
+    # Paste dictations with Ctrl+Shift+V: Ghostty's paste (its Ctrl+V reaches
+    # the program as a raw ^V); Chrome takes it as paste-as-plain-text.
+    settings.paste_with_shift = true;
   };
 
   programs.summon.enable = true;
