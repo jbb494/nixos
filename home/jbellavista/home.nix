@@ -22,6 +22,7 @@ let
     (builtins.attrValues inputs);
   tmuxProjectsBin = "/etc/profiles/per-user/jbellavista/bin/tmux-projects";
   opencode2 = inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.opencode2;
+  opencodeDesktop = inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.opencode-desktop;
   raddebugger = inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.raddebugger;
   opencode = pkgs.runCommand "opencode" { } ''
     mkdir -p $out/bin
@@ -1023,6 +1024,7 @@ in
       obs-studio
       opencode2
       opencode
+      opencodeDesktop
       pavucontrol
       pkg-config
       playerctl
@@ -1114,6 +1116,9 @@ in
     };
     opencode-web-tailscale = opencodeTailscaleServe 4096;
     opencode-web-personal-tailscale = opencodeTailscaleServe 4097;
+    # The shared background service (`opencode service status`), so
+    # `opencode pair --url https://<host>.ts.net:49374` QR links work.
+    opencode-service-tailscale = opencodeTailscaleServe 49374;
 
     # Mirrors the unit shipped in the mako package (not enableable
     # declaratively), shadowed via ~/.config/systemd/user so sd-switch manages
@@ -1611,8 +1616,17 @@ in
       keybind = ctrl+enter=unbind
     '';
     "nvim".source = inputs.nvim-config;
-    "opencode/opencode.json".text = builtins.toJSON ({
+    "opencode/opencode.json".text = builtins.toJSON (lib.recursiveUpdate {
       "$schema" = "https://opencode.ai/config.json";
+      # Browser automation through the browse extension (binary self-updates
+      # in ~/.local/bin, outside Nix).
+      mcp.servers.browse = {
+        type = "local";
+        command = [ "${config.home.homeDirectory}/.local/bin/browse" "mcp" ];
+        cwd = config.home.homeDirectory;
+        environment.OPENCODE_BROWSER_RUNTIME = "auto-update";
+        pool = true;
+      };
       share = "disabled";
       autoupdate = false;
       model = "openai/gpt-5.6-sol";
@@ -1632,7 +1646,7 @@ in
         input = 600000;
         output = 128000;
       };
-    } // lib.optionalAttrs opencodeLinearMcp {
+    } (lib.optionalAttrs opencodeLinearMcp {
       # Linear MCP is host-specific; enabled per host via extraSpecialArgs.
       mcp.servers = {
         "linear-server" = {
@@ -1654,7 +1668,7 @@ in
           ];
         };
       };
-    });
+    }));
     # Adds completed/interrupted/failed top-level sessions to the tmux-projects
     # attention queue, surfaced by the bar widget and popped with $mod+O.
     #
