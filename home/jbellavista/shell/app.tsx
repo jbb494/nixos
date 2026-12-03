@@ -1118,21 +1118,54 @@ const MediaDropdown = (monitor: number) => (
   </window>
 );
 
+// BlueZ keeps a discovery session alive for as long as the client that started
+// it stays connected, so the shell must stop what it starts. A scan left
+// running floods the shell with device churn for days.
+const BLUETOOTH_DISCOVERY_SECONDS = 30;
+let bluetoothDiscoveryTimeout: number | null = null;
+
+const clearBluetoothDiscoveryTimeout = () => {
+  if (bluetoothDiscoveryTimeout !== null) {
+    GLib.source_remove(bluetoothDiscoveryTimeout);
+    bluetoothDiscoveryTimeout = null;
+  }
+};
+
 const setBluetoothDiscovery = (active: boolean) => {
   const adapter = bluetooth.adapter;
+  clearBluetoothDiscoveryTimeout();
 
-  if (!adapter || !adapter.powered || adapter.discovering === active) {
+  if (!adapter) {
     return;
   }
 
-  try {
-    if (active) {
-      adapter.start_discovery();
-    } else {
-      adapter.stop_discovery();
+  if (active) {
+    if (!adapter.powered) {
+      return;
     }
-  } catch (error) {
-    console.error(`Failed to ${active ? 'start' : 'stop'} Bluetooth discovery: ${error}`);
+
+    try {
+      if (!adapter.discovering) {
+        adapter.start_discovery();
+      }
+    } catch (error) {
+      console.error(`Failed to start Bluetooth discovery: ${error}`);
+    }
+
+    bluetoothDiscoveryTimeout = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, BLUETOOTH_DISCOVERY_SECONDS, () => {
+      bluetoothDiscoveryTimeout = null;
+      setBluetoothDiscovery(false);
+      return GLib.SOURCE_REMOVE;
+    });
+    return;
+  }
+
+  // Always ask BlueZ to stop, even if `discovering` looks false: the cached
+  // property can lag, and stopping a session we do not own only throws.
+  try {
+    adapter.stop_discovery();
+  } catch {
+    // No discovery session owned by the shell.
   }
 };
 
@@ -1200,28 +1233,47 @@ const toggleBluetoothDevice = (device: AstalBluetooth.Device) => {
   connect();
 };
 
-const BluetoothDeviceRow = ({ device }: { device: AstalBluetooth.Device }) => (
-  <button
-    className={bind(device, 'connected').as((connected) => `bluetooth-device ${connected ? 'active' : ''}`)}
-    sensitive={bind(bluetoothBusyAddress).as((address) => address === null)}
-    onClick={() => toggleBluetoothDevice(device)}
-  >
-    <box>
-      <label className="bluetooth-device-icon" label={bind(device, 'connected').as((connected) => (connected ? '󰂱' : '󰂯'))} />
-      <box vertical hexpand>
-        <label className="bluetooth-device-name" halign={Gtk.Align.START} truncate label={bind(device, 'alias').as((alias) => alias ?? device.name ?? device.address)} />
-        <label
-          className="bluetooth-device-meta"
-          halign={Gtk.Align.START}
-          label={Variable.derive(
-            [bind(device, 'connected'), bind(device, 'paired'), bind(device, 'blocked'), bind(device, 'batteryPercentage'), bind(bluetoothBusyAddress)],
-            (connected, paired, blocked, batteryPercentage, busyAddress) => `${busyAddress === device.address ? (connected ? 'Disconnecting...' : paired ? 'Connecting...' : 'Pairing...') : connected ? 'Connected' : blocked ? 'Disconnected · click to connect' : paired ? 'Paired' : 'Available'}${batteryPercentage >= 0 ? ` · ${Math.round(batteryPercentage * 100)}%` : ''}`,
-          )()}
-        />
+const BluetoothDeviceRow = ({ device }: { device: AstalBluetooth.Device }) => {
+  // A derived Variable stays subscribed to its sources until dropped, so it
+  // must be released with the row or every rebuilt row leaks.
+  const meta = Variable.derive(
+    [bind(device, 'connected'), bind(device, 'paired'), bind(device, 'blocked'), bind(device, 'batteryPercentage'), bind(bluetoothBusyAddress)],
+    (connected, paired, blocked, batteryPercentage, busyAddress) => `${busyAddress === device.address ? (connected ? 'Disconnecting...' : paired ? 'Connecting...' : 'Pairing...') : connected ? 'Connected' : blocked ? 'Disconnected · click to connect' : paired ? 'Paired' : 'Available'}${batteryPercentage >= 0 ? ` · ${Math.round(batteryPercentage * 100)}%` : ''}`,
+  );
+
+  return (
+    <button
+      className={bind(device, 'connected').as((connected) => `bluetooth-device ${connected ? 'active' : ''}`)}
+      sensitive={bind(bluetoothBusyAddress).as((address) => address === null)}
+      onClick={() => toggleBluetoothDevice(device)}
+      onDestroy={() => meta.drop()}
+    >
+      <box>
+        <label className="bluetooth-device-icon" label={bind(device, 'connected').as((connected) => (connected ? '󰂱' : '󰂯'))} />
+        <box vertical hexpand>
+          <label className="bluetooth-device-name" halign={Gtk.Align.START} truncate label={bind(device, 'alias').as((alias) => alias ?? device.name ?? device.address)} />
+          <label className="bluetooth-device-meta" halign={Gtk.Align.START} label={meta()} />
+        </box>
       </box>
-    </box>
-  </button>
-);
+    </button>
+  );
+};
+
+// Discovery makes BlueZ add and remove nearby devices several times a second.
+// Only rebuild the rows while the dropdown is open, and only when the set of
+// listed devices actually changes, not on every unnamed beacon.
+const bluetoothListedDevices = Variable<AstalBluetooth.Device[]>([]);
+let bluetoothListedKey = '';
+
+const refreshBluetoothListedDevices = () => {
+  const sorted = openBluetoothPosition.get() === null ? [] : bluetoothDevices(bluetooth.devices);
+  const key = `${bluetooth.isPowered}#` + sorted.map((device) => `${device.address}:${device.connected}:${device.paired}`).join('|');
+
+  if (key !== bluetoothListedKey) {
+    bluetoothListedKey = key;
+    bluetoothListedDevices.set(sorted);
+  }
+};
 
 const BluetoothDropdown = (monitor: number) => (
   <window
@@ -1282,9 +1334,7 @@ const BluetoothDropdown = (monitor: number) => (
 
             <scrollable className="bluetooth-device-scroll" hscroll={Gtk.PolicyType.NEVER} vscroll={Gtk.PolicyType.AUTOMATIC} heightRequest={260}>
               <box vertical>
-                {bind(bluetooth, 'devices').as((devices) => {
-                  const sorted = bluetoothDevices(devices);
-
+                {bind(bluetoothListedDevices).as((sorted) => {
                   if (!adapter.powered) {
                     return <label className="bluetooth-empty" halign={Gtk.Align.START} label="Bluetooth is off" />;
                   }
@@ -1765,7 +1815,17 @@ App.start({
 
     // BlueZ only exposes unpaired nearby devices while discovery is active.
     // Keep the dropdown accurate without requiring a manual refresh first.
-    openBluetoothPosition.subscribe((position) => setBluetoothDiscovery(position !== null));
+    let bluetoothWasOpen = false;
+    openBluetoothPosition.subscribe((position) => {
+      const open = position !== null;
+      if (open !== bluetoothWasOpen) {
+        bluetoothWasOpen = open;
+        setBluetoothDiscovery(open);
+      }
+      refreshBluetoothListedDevices();
+    });
+    bluetooth.connect('notify::devices', refreshBluetoothListedDevices);
+    bluetooth.connect('notify::is-powered', refreshBluetoothListedDevices);
 
     const display = Gdk.Display.get_default();
 
