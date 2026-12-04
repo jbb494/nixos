@@ -85,6 +85,7 @@
         modules = [
           disko.nixosModules.disko
           home-manager.nixosModules.home-manager
+          inputs.lanzaboote.nixosModules.lanzaboote
           ./hosts/evo15/configuration.nix
         ];
       };

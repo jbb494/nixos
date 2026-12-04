@@ -116,8 +116,8 @@ Flake inputs can contribute registrations by exporting a Home Manager module as 
 
 ## Optional Desktop Secure Boot
 
-This procedure applies only to `nixosConfigurations.desktop`. The EVO15 keeps
-using ordinary systemd-boot without Secure Boot. Lanzaboote-signed desktop
+This procedure applies only to `nixosConfigurations.desktop`. For the EVO15 see
+"EVO15 Secure Boot + TPM unlock" below. Lanzaboote-signed desktop
 generations boot whether firmware Secure Boot is enabled or disabled.
 
 Keep Secure Boot disabled until a signed desktop generation has been installed
@@ -184,6 +184,56 @@ One-time setup on the desktop:
 If a firmware reset or update removes the enrolled local keys, disable Secure
 Boot and restore/re-enroll the backed-up keys. Do not generate replacement keys
 unless intentionally rotating them.
+
+## EVO15 Secure Boot + TPM unlock
+
+evo15 lives at the office and is used remotely, so it must reboot without anyone typing the LUKS passphrase
+(`hosts/evo15/secure-boot.nix`, and `hosts/evo15/remote-resilience.nix` for the watchdogs that reboot it). The TPM
+holds a key for the disk bound to PCR 7: it only unlocks a boot signed with this machine's Secure Boot keys. With Secure
+Boot off, or after the firmware's key databases change, it asks for the passphrase again. The passphrase slot stays as
+the fallback.
+
+One-time setup, with the laptop in front of you:
+
+1. Create the signing keys **before** the first switch with lanzaboote (the switch fails without them):
+
+   ```sh
+   nix shell nixpkgs#sbctl -c sh -c 'sudo env PATH="$PATH" sbctl create-keys'
+   ```
+
+2. Switch and verify the signed generation:
+
+   ```sh
+   sudo nixos-rebuild switch --flake ~/personal/nixos#evo15 --override-input rollnroll-devtools ~/rollnroll/devtools
+   sudo sbctl verify
+   ```
+
+   Legacy `/boot/EFI/nixos/kernel-*.efi` files show as unsigned; that's expected.
+
+3. Reboot once with Secure Boot still disabled (it asks for the passphrase as before).
+
+4. Back up `/var/lib/sbctl` to encrypted offline storage (private signing keys: never into Git).
+
+5. In the firmware (F2 at boot), Security → Secure Boot: erase the keys / reset to **Setup Mode**, keep Secure Boot
+   disabled, save, and boot NixOS. Then:
+
+   ```sh
+   sudo sbctl status                    # Setup Mode: Enabled
+   sudo sbctl enroll-keys --microsoft   # Microsoft keys too: device option ROMs may need them
+   ```
+
+6. Firmware again: enable Secure Boot. Boot NixOS and check `bootctl status` (Secure Boot: enabled (user)).
+
+7. Enroll the TPM, bound to PCR 7 (asks for the passphrase):
+
+   ```sh
+   sudo systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=7 /dev/disk/by-partlabel/disk-main-luks
+   ```
+
+8. Reboot: it should reach the login screen without a passphrase.
+
+If it asks for the passphrase again later (firmware update, Secure Boot keys changed), type it and re-enroll:
+`sudo systemd-cryptenroll --wipe-slot=tpm2 --tpm2-device=auto --tpm2-pcrs=7 /dev/disk/by-partlabel/disk-main-luks`.
 
 ## Non-Destructive Checks
 

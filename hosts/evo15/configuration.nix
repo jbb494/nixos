@@ -15,6 +15,8 @@ in
     ./nixos-switch.nix
     ./t3-browser.nix
     ./keyboard-resume.nix
+    ./remote-resilience.nix
+    ./secure-boot.nix
     ../../modules/system/base.nix
     ../../modules/system/workstation.nix
     ../../modules/system/laptop.nix
