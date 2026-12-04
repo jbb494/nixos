@@ -14,6 +14,7 @@ in
     ./disko.nix
     ./nixos-switch.nix
     ./t3-browser.nix
+    ./keyboard-resume.nix
     ../../modules/system/base.nix
     ../../modules/system/workstation.nix
     ../../modules/system/laptop.nix
