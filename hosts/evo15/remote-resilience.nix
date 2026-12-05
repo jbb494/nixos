@@ -101,6 +101,16 @@ in
     options mt7921e disable_aspm=1
   '';
 
+  # Never sleep: a suspended evo15 is offline until someone opens it. logind already ignores the lid, but Hyprland's
+  # lid binding (home/jbellavista/hyprland.nix: lock-and-suspend) calls `systemctl suspend` itself; refusing sleep
+  # here stops that and anything else (menus, idle timers). Closing the lid still locks the screen.
+  systemd.sleep.settings.Sleep = {
+    AllowSuspend = "no";
+    AllowHibernation = "no";
+    AllowHybridSleep = "no";
+    AllowSuspendThenHibernate = "no";
+  };
+
   # sshd and tailscaled are the way in: never picked by the OOM killer, first in line for CPU and disk under load.
   systemd.services.sshd.serviceConfig = {
     OOMScoreAdjust = -1000;
