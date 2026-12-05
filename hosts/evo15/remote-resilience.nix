@@ -7,22 +7,41 @@
 let
   luksDevice = config.boot.initrd.luks.devices.crypted.device;
 
-  # Every 2 min: is the internet reachable and Tailscale up? After 10 min of failures, restart the network stack; after
-  # 30 min, reboot, and again every ~35 min while it stays down (harmless during an office outage: nothing useful runs
-  # offline, and each boot comes back by itself). Only when the TPM can unlock the disk, so a reboot never strands it
-  # at the passphrase prompt.
+  # Every 2 min: does the internet answer, and is Tailscale up? "The internet answers" means an HTTPS response from
+  # any one of three companies (Cloudflare by IP, so no DNS needed; Google; Tailscale's control server): one of them
+  # being down never counts as a failure. HTTPS, not ping: on 2026-12-05 the wifi lost most traffic for 4.5 h while
+  # pings still got through.
+  #
+  # On consecutive failures, cheapest fix first:
+  #   3 (~6 min):   reconnect the network (NetworkManager off/on: what fixed the 2026-12-05 outage by hand)
+  #   5 (~10 min):  restart NetworkManager and tailscaled, reload the wifi driver (mt7921e)
+  #   15 (~30 min): reboot, only if the TPM can unlock the disk (so it never strands at the passphrase prompt), and
+  #                 again every ~35 min while it stays down: harmless during an office outage, each boot comes back.
+  # Without the TPM, steps 1-2 repeat every 30 min instead.
   netWatchdog = pkgs.writeShellScript "net-watchdog" ''
     set -u
-    PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.iputils pkgs.jq pkgs.cryptsetup pkgs.gnugrep config.services.tailscale.package config.systemd.package ]}
+    PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.curl pkgs.jq pkgs.cryptsetup pkgs.gnugrep pkgs.kmod pkgs.networkmanager config.services.tailscale.package config.systemd.package ]}
     state=/run/net-watchdog/fails
     mkdir -p /run/net-watchdog
 
-    ok() {
-      { ping -c1 -W3 1.1.1.1 || ping -c1 -W3 8.8.8.8 || ping -c1 -W3 9.9.9.9; } >/dev/null 2>&1 || return 1
-      [ "$(tailscale status --json 2>/dev/null | jq -r .BackendState)" = Running ]
+    internet() {
+      for url in https://1.1.1.1/cdn-cgi/trace https://www.google.com/generate_204 "https://controlplane.tailscale.com/key?v=1"; do
+        curl -s -o /dev/null --max-time 8 "$url" && return 0
+      done
+      return 1
     }
 
-    if ok; then
+    tailscale_up() {
+      st=$(timeout 15 tailscale status --json 2>/dev/null | jq -r .BackendState)
+      case "$st" in
+        Running) return 0 ;;
+        # Logged out / key expired: no restart or reboot fixes that, so don't count it.
+        NeedsLogin|NeedsMachineAuth) echo "net-watchdog: tailscale is $st (needs a login; not counted)"; return 0 ;;
+        *) echo "net-watchdog: tailscale state: ''${st:-no answer}"; return 1 ;;
+      esac
+    }
+
+    if internet && tailscale_up; then
       rm -f "$state"
       exit 0
     fi
@@ -31,10 +50,19 @@ let
     echo "$fails" > "$state"
     echo "net-watchdog: check failed ($fails in a row)"
 
-    if [ "$fails" -eq 5 ]; then
-      echo "net-watchdog: restarting NetworkManager and tailscaled"
-      systemctl restart NetworkManager.service tailscaled.service
-    fi
+    case $(( fails % 15 )) in
+      3)
+        echo "net-watchdog: reconnecting the network (NetworkManager off/on)"
+        nmcli networking off; sleep 5; nmcli networking on
+        ;;
+      5)
+        echo "net-watchdog: restarting NetworkManager and tailscaled, reloading the wifi driver"
+        systemctl stop NetworkManager.service
+        modprobe -r mt7921e && modprobe mt7921e
+        systemctl start NetworkManager.service
+        systemctl restart tailscaled.service
+        ;;
+    esac
 
     if [ "$fails" -ge 15 ]; then
       if ! cryptsetup luksDump ${luksDevice} | grep -q systemd-tpm2; then
@@ -65,6 +93,14 @@ in
     "kernel.sysrq" = 1;
   };
 
+  # The MediaTek MT7922 wifi (mt7921e) is known to get stuck losing most traffic with power saving on (likely the
+  # 2026-12-05 outage): no wifi power save, no PCIe ASPM for it. ASPM takes effect when the driver next loads (reboot,
+  # or the watchdog's reload).
+  networking.networkmanager.wifi.powersave = false;
+  boot.extraModprobeConfig = ''
+    options mt7921e disable_aspm=1
+  '';
+
   # sshd and tailscaled are the way in: never picked by the OOM killer, first in line for CPU and disk under load.
   systemd.services.sshd.serviceConfig = {
     OOMScoreAdjust = -1000;
@@ -81,7 +117,7 @@ in
   services.journald.settings.Journal.SystemMaxUse = "1G";
 
   systemd.services.net-watchdog = {
-    description = "Recover lost network/Tailscale (restart it, then reboot)";
+    description = "Recover lost network/Tailscale (reconnect, restart, then reboot)";
     after = [ "network-online.target" "tailscaled.service" ];
     serviceConfig = {
       Type = "oneshot";
