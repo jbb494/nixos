@@ -204,11 +204,6 @@ in
   users.mutableUsers = true;
   users.users.jbellavista = {
     isNormalUser = true;
-    # TEMPORARY: the agents VM's key for the platform migration; remove when done.
-    # from= limits it to Tailscale addresses.
-    openssh.authorizedKeys.keys = [
-      ''from="100.64.0.0/10,fd7a:115c:a1e0::/48" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINH5NTBPuP+lb7O3ZJE3YO2VE1VT5qTAGTjSAZ7EMu/F platform@agents-vm (migration)''
-    ];
     description = "Joan Bellavista";
     shell = pkgs.zsh;
     extraGroups = [
