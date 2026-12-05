@@ -17,6 +17,7 @@ in
     ./keyboard-resume.nix
     ./remote-resilience.nix
     ./secure-boot.nix
+    ./t3-service.nix
     ../../modules/system/base.nix
     ../../modules/system/workstation.nix
     ../../modules/system/laptop.nix
