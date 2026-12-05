@@ -99,17 +99,16 @@ let
   mkBind = keys: dispatcher: { _args = [ keys (mkLuaInline dispatcher) ]; };
   mkBindFlags = keys: dispatcher: flags: { _args = [ keys (mkLuaInline dispatcher) flags ]; };
   # The mouse's back button: toggles Hex Annotate's pen while a capture
-  # records (a bare `hex annotate draw` would start one, launching Hex), and
-  # is Back otherwise. Hyprland's bind swallows the click, so Back goes to
-  # the focused window as the XF86Back key, which browsers take as Back.
+  # records (a bare `hex annotate draw` would start one, launching Hex). The
+  # bind is non-consuming, so the click still reaches the focused window:
+  # browsers take it as Back, games can bind it as mouse 4.
   hexPenToggle = pkgs.writeShellApplication {
     name = "hex-pen-toggle";
-    runtimeInputs = [ config.programs.hex.package pkgs.jq pkgs.wtype ];
+    runtimeInputs = [ config.programs.hex.package pkgs.jq ];
     text = ''
       if hex annotate status --json 2>/dev/null | jq -e '.bundle != null' >/dev/null; then
         exec hex annotate draw
       fi
-      exec wtype -k XF86Back
     '';
   };
 in
@@ -331,7 +330,7 @@ in
         # grants Hex's portal shortcuts no key, so only these binds reach it.
         (mkBind "Prior" ''hl.dsp.global("anomaly.hex:capture")'')
         (mkBind "Next" ''hl.dsp.global("anomaly.hex:dictation")'')
-        (mkBind "mouse:275" ''hl.dsp.exec_cmd("${lib.getExe hexPenToggle}")'')
+        (mkBindFlags "mouse:275" ''hl.dsp.exec_cmd("${lib.getExe hexPenToggle}")'' { non_consuming = true; })
       ]
       # Top-row digits by scancode: layout-independent on both keyboards.
       # code:10 .. code:19 map to workspaces 1 .. 10.
