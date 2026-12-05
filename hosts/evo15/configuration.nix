@@ -114,7 +114,7 @@ in
   ];
 
   # CLIProxyAPI: holds the Claude subscription login and serves it as an API on
-  # localhost only. Logins live in /var/lib/cliproxyapi; add one with
+  # localhost only (its management dashboard is also on the tailnet: cliproxyapi-tailnet). Logins live in /var/lib/cliproxyapi; add one with
   # `sudo -u cliproxyapi cliproxyapi -config /var/lib/cliproxyapi/config.yaml -claude-login`.
   services.cliproxyapi = {
     enable = true;
@@ -128,7 +128,13 @@ in
         port = 8317;
         trusted-proxies = [ "127.0.0.1" "::1" ];
       };
-      management.secret-key._secret = "${cliproxyKeys}/management-key";
+      management = {
+        secret-key._secret = "${cliproxyKeys}/management-key";
+        # The dashboard is also served on the tailnet (cliproxyapi-tailnet below); those requests arrive through
+        # Tailscale Serve with the caller's address in X-Forwarded-For, so they count as remote. The key is still
+        # required (a wrong one gets 401).
+        allow-remote = true;
+      };
       access.api-keys = [ { _secret = "${cliproxyKeys}/api-key"; } ];
       routing = {
         strategy = "round-robin";
@@ -163,6 +169,35 @@ in
       done
     '';
   };
+
+  # CLIProxyAPI's management dashboard on the tailnet, at https://evo15.<tailnet>.ts.net:8318/management.html (Tailscale
+  # Serve's HTTPS). Only the dashboard and the management API it calls are served there; the proxy API itself stays on
+  # localhost. Re-applied at every boot, and cleared first so a path removed here doesn't linger in tailscaled's state.
+  systemd.services.cliproxyapi-tailnet =
+    let
+      ts = "${config.services.tailscale.package}/bin/tailscale";
+      local = "http://127.0.0.1:${toString config.services.cliproxyapi.settings.server.port}";
+      port = "8318";
+    in
+    {
+      description = "CLIProxyAPI dashboard on the tailnet (Tailscale Serve)";
+      after = [ "tailscaled.service" "cliproxyapi.service" ];
+      wants = [ "tailscaled.service" ];
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        ExecStartPre = "-${ts} serve --https=${port} off";
+        ExecStart = [
+          "${ts} serve --bg --https=${port} --set-path=/management.html ${local}/management.html"
+          "${ts} serve --bg --https=${port} --set-path=/v8/management ${local}/v8/management"
+        ];
+        ExecStop = "${ts} serve --https=${port} off";
+        # tailscaled may not be logged in yet right after boot.
+        Restart = "on-failure";
+        RestartSec = 5;
+      };
+    };
 
   # Passwords are set interactively by the installer; keep secrets out of Git.
   users.mutableUsers = true;
