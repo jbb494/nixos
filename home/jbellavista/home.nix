@@ -1,6 +1,5 @@
 { inputs
 , chromeForceEgl
-, t3ChromeProfile
 , config
 , masterPkgs
 , lib
@@ -1486,19 +1485,18 @@ in
   # Shadow system desktop entries so app launchers behave well under Hyprland.
   # Apps that cannot open a second instance are moved to the current workspace.
   xdg.dataFile = {
-    # "T3 evo15" in the Super+D launcher, on every machine: T3 Code on evo15 (its background server, over Tailscale Serve)
-    # in its own app window, in the Chrome profile that is paired with it (t3ChromeProfile: that profile's directory
-    # on this machine). No local T3 server or desktop app involved.
-    "applications/t3.desktop".text = ''
+    # "T3 evo15" in the Super+D launcher: the T3 desktop app (modules/desktop/t3code.nix), a client paired with T3's
+    # server on evo15. Shadows the package's "T3 Code (Beta)" entry, so there is one T3 in the launcher.
+    "applications/t3code.desktop".text = ''
       [Desktop Entry]
-      Version=1.0
+      Version=1.5
       Name=T3 evo15
       GenericName=T3 Code on evo15
-      Comment=T3 Code (evo15's server) in an app window
-      Exec=${pkgs.google-chrome}/bin/google-chrome-stable ${chromeFlags} --profile-directory="${t3ChromeProfile}" --app=https://evo15.tail7fff6e.ts.net
-      StartupNotify=true
+      Comment=T3 Code desktop app, connected to evo15's server
+      Exec=t3code-desktop %U
+      Icon=t3code
+      StartupWMClass=t3code
       Terminal=false
-      Icon=applications-development
       Type=Application
       Categories=Development;
       Keywords=t3;t3code;agents;

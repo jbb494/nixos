@@ -22,19 +22,11 @@ in
     ../../modules/system/workstation.nix
     ../../modules/system/laptop.nix
     ../../modules/desktop/hyprland.nix
+    ../../modules/desktop/t3code.nix
     ../../modules/keyboard/ergodox-dvorak.nix
   ];
 
   networking.hostName = "evo15";
-
-  # T3 0.1.12 with two upstream PRs carried as source patches until a release has them: an idle Claude thread wakes
-  # when its background command finishes (#36029), and a fixed-time task can run a missed slot once (#25930).
-  # packages/t3code/default.nix: pinned (nixpkgs 0.1.8 -> 0.1.12); a patch that stops applying fails the build.
-  nixpkgs.overlays = [
-    (_final: prev: {
-      t3code = prev.callPackage ../../packages/t3code { inherit (prev) t3code; };
-    })
-  ];
 
   boot = {
     # Default LTS kernel series (deliberately not linuxPackages_latest).
@@ -56,13 +48,6 @@ in
   # (neutral, highlight-friendly values); no udev override any more.
 
   services.xserver.videoDrivers = [ "amdgpu" ];
-
-  # T3 Code (desktop app, `t3`, `t3-hub`): no telemetry.
-  environment.sessionVariables.T3CODE_TELEMETRY_ENABLED = "false";
-  # The app writes its own t3code:// handler (~/.local/share/applications/
-  # com.t3tools.T3Code.desktop); without this it points at bare electron,
-  # which fails ("Unable to find Electron app") for links and launches.
-  environment.sessionVariables.T3CODE_DESKTOP_LAUNCHER_PATH = "/run/current-system/sw/bin/t3code-desktop";
 
   # SSH by key only (Tailscale and sshd are already on via modules/system/base.nix).
   services.openssh.settings = {
@@ -96,10 +81,8 @@ in
       '';
     })
 
-    # T3 Code: GUI for coding agents. `t3-hub` starts it in the browser with the
+    # `t3-hub`: T3 Code (installed by modules/desktop/t3code.nix) in the browser with the
     # same proxy settings, so the Claude Code sessions it spawns use CLIProxyAPI.
-    # Telemetry is off: see environment.sessionVariables.T3CODE_TELEMETRY_ENABLED.
-    pkgs.t3code
     (pkgs.writeShellApplication {
       name = "t3-hub";
       text = ''
@@ -222,8 +205,6 @@ in
     extraSpecialArgs = {
       inherit inputs masterPkgs;
       chromeForceEgl = false;
-      # Chrome profile directory (on this machine) that is paired with T3 on evo15; see home.nix "applications/t3.desktop".
-      t3ChromeProfile = "Profile 1";
       opencodeLinearMcp = true;
       opencodePersonalProfile = true;
     };

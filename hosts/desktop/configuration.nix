@@ -13,6 +13,7 @@
     ../../modules/system/base.nix
     ../../modules/system/workstation.nix
     ../../modules/desktop/hyprland.nix
+    ../../modules/desktop/t3code.nix
     ../../modules/keyboard/ergodox-dvorak.nix
     inputs.eve-protocol-observatory.nixosModules.default
   ];
@@ -87,8 +88,6 @@
       inherit inputs masterPkgs;
       # Use default ANGLE: forcing EGL disables WebGL on Chrome 152.
       chromeForceEgl = false;
-      # Chrome profile directory (on this machine) that is paired with T3 on evo15; see home.nix "applications/t3.desktop".
-      t3ChromeProfile = "Default";
       opencodeLinearMcp = false;
       opencodePersonalProfile = false;
     };

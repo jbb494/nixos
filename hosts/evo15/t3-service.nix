@@ -1,4 +1,4 @@
-{ lib, pkgs, ... }:
+{ pkgs, ... }:
 
 # T3 Code keeps serving after a reboot with nobody logged in (evo15 stays at the office): the server runs as a user
 # service instead of inside the desktop app, and lingering starts jbellavista's user services at boot.
@@ -8,9 +8,7 @@
 # ~/.t3. The unit settings follow `t3 service install`'s. Only one server can own ~/.t3 at a time (T3 holds
 # userdata/server-owner.sqlite), so a desktop app opened alongside can't write the same database.
 #
-# The desktop app can't share ~/.t3 with a running server (it refuses to start), so `t3code-desktop` is wrapped to use
-# its own home, ~/.t3-app, and connects to this server as a paired environment (T3's documented way: "set a separate
-# T3CODE_HOME and pair with the running server"). The `t3` CLI keeps using ~/.t3, i.e. this server.
+# The desktop app, on evo15 and desktop, is a paired client of this server: see modules/desktop/t3code.nix.
 #
 # Open it at https://evo15.tail7fff6e.ts.net (Tailscale Serve, kept by tailscaled across reboots). There is no SSH
 # tunnel to other machines' localhost any more: after a reboot of evo15 the far end kept the dead tunnel's port for
@@ -20,14 +18,6 @@ let
 in
 {
   users.users.${user}.linger = true;
-
-  # Wins over pkgs.t3code's own t3code-desktop (configuration.nix installs both).
-  environment.systemPackages = [
-    (lib.hiPrio (pkgs.writeShellScriptBin "t3code-desktop" ''
-      export T3CODE_HOME="$HOME/.t3-app"
-      exec ${pkgs.t3code}/bin/t3code-desktop "$@"
-    ''))
-  ];
 
   home-manager.users.${user}.systemd.user.services.t3code = {
     Unit = {
