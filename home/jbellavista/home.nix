@@ -1,5 +1,6 @@
 { inputs
 , chromeForceEgl
+, t3ChromeProfile
 , config
 , masterPkgs
 , lib
@@ -921,7 +922,7 @@ in
   };
 
   programs.summon.enable = true;
-  # "T3" in the Super+D launcher: the T3 threads the bar shows as waiting.
+  # "T3 queue" in the Super+D launcher: the T3 threads the bar shows as waiting.
   # Preloaded for an instant popup; the picker reloads itself live.
   programs.summon.entries.t3 = {
     command = [ "${lib.getExe t3-queue}" "select" ];
@@ -936,12 +937,12 @@ in
     };
     desktop = {
       fileName = "t3-queue.desktop";
-      name = "T3";
+      name = "T3 queue";
       genericName = "T3 Code threads";
       comment = "T3 threads waiting for you";
       icon = "utilities-terminal";
       categories = [ "Development" "Utility" ];
-      keywords = [ "t3" "threads" "agents" "orchestrators" "queue" ];
+      keywords = [ "threads" "agents" "orchestrators" "queue" ];
     };
   };
 
@@ -1509,6 +1510,24 @@ in
   # Shadow system desktop entries so app launchers behave well under Hyprland.
   # Apps that cannot open a second instance are moved to the current workspace.
   xdg.dataFile = {
+    # "T3" in the Super+D launcher, on every machine: T3 Code on evo15 (its background server, over Tailscale Serve)
+    # in its own app window, in the Chrome profile that is paired with it (t3ChromeProfile: that profile's directory
+    # on this machine). No local T3 server or desktop app involved.
+    "applications/t3.desktop".text = ''
+      [Desktop Entry]
+      Version=1.0
+      Name=T3
+      GenericName=T3 Code on evo15
+      Comment=T3 Code (evo15's server) in an app window
+      Exec=${pkgs.google-chrome}/bin/google-chrome-stable ${chromeFlags} --profile-directory="${t3ChromeProfile}" --app=https://evo15.tail7fff6e.ts.net
+      StartupNotify=true
+      Terminal=false
+      Icon=applications-development
+      Type=Application
+      Categories=Development;
+      Keywords=t3;t3code;agents;
+    '';
+
     "applications/google-chrome.desktop".text = ''
       [Desktop Entry]
       Version=1.0

@@ -222,6 +222,8 @@ in
     extraSpecialArgs = {
       inherit inputs masterPkgs;
       chromeForceEgl = false;
+      # Chrome profile directory (on this machine) that is paired with T3 on evo15; see home.nix "applications/t3.desktop".
+      t3ChromeProfile = "Profile 1";
       opencodeLinearMcp = true;
       opencodePersonalProfile = true;
     };
