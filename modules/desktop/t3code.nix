@@ -23,9 +23,16 @@
     # Wins over pkgs.t3code's own t3code-desktop.
     (lib.hiPrio (pkgs.writeShellScriptBin "t3code-desktop" ''
       export T3CODE_HOME="$HOME/.t3-app"
-      exec ${pkgs.t3code}/bin/t3code-desktop "$@"
+      # The app keeps its paired connections' credentials in Electron safeStorage and refuses without encryption
+      # ("Desktop secure storage is unavailable"). Electron only picks the keyring by itself on GNOME-like desktops,
+      # not Hyprland, so name it.
+      exec ${pkgs.t3code}/bin/t3code-desktop --password-store=gnome-libsecret "$@"
     ''))
   ];
+
+  # The keyring behind it: gnome-keyring (Secret Service), unlocked by the login password at the greetd login.
+  services.gnome.gnome-keyring.enable = true;
+  security.pam.services.greetd.enableGnomeKeyring = true;
 
   # No telemetry (app, `t3`, servers).
   environment.sessionVariables.T3CODE_TELEMETRY_ENABLED = "false";
