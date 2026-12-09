@@ -15,7 +15,6 @@ import (
 
 	webpush "github.com/SherClockHolmes/webpush-go"
 	"github.com/gorilla/websocket"
-	"github.com/pion/webrtc/v4"
 )
 
 //go:embed web
@@ -23,7 +22,6 @@ var webFiles embed.FS
 
 type server struct {
 	cfg  config
-	api  *webrtc.API
 	sink *sink
 	push *pusher
 
@@ -53,16 +51,11 @@ func run(cfg config) error {
 	if err != nil {
 		return err
 	}
-	api, err := newAPI(cfg)
-	if err != nil {
-		return err
-	}
-	srv := &server{cfg: cfg, api: api, push: push, clients: map[*client]bool{}}
+	srv := &server{cfg: cfg, push: push, clients: map[*client]bool{}}
 	errc := make(chan error, 3)
 	// The web app is up from the start, so the phone can say what's wrong while the device is missing.
 	go func() { errc <- http.ListenAndServe(cfg.listen, srv.routes()) }()
-	log.Printf("phonecam: web app on %s (%s, for %v); media on %s udp/%d",
-		cfg.listen, cfg.publicURL, cfg.allowUsers, cfg.iface, cfg.udpPort)
+	log.Printf("phonecam: web app on %s (%s, for %v)", cfg.listen, cfg.publicURL, cfg.allowUsers)
 
 	waitForDevice(cfg.device)
 	sk, err := startSink(cfg)
@@ -299,31 +292,55 @@ func (srv *server) ws(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	for {
-		var msg struct {
-			Type string `json:"type"`
-			SDP  string `json:"sdp"`
+	// Text messages are JSON control messages; binary ones are the video of a running stream.
+	conn.SetReadLimit(8 << 20)
+	defer func() {
+		srv.mu.Lock()
+		s := srv.sess
+		srv.mu.Unlock()
+		if s != nil && s.c == c {
+			srv.endSession(s)
 		}
-		if err := conn.ReadJSON(&msg); err != nil {
+	}()
+	for {
+		kind, data, err := conn.ReadMessage()
+		if err != nil {
 			return
 		}
 		conn.SetReadDeadline(time.Now().Add(60 * time.Second))
-		switch msg.Type {
-		case "offer":
+		if kind == websocket.BinaryMessage {
 			srv.mu.Lock()
-			ready := srv.sink != nil
+			s := srv.sess
 			srv.mu.Unlock()
-			if !ready {
+			if s != nil && s.c == c {
+				s.write(data)
+			}
+			continue
+		}
+		var msg struct {
+			Type   string `json:"type"`
+			Width  int    `json:"width"`
+			Height int    `json:"height"`
+			Codec  string `json:"codec"`
+		}
+		if json.Unmarshal(data, &msg) != nil {
+			continue
+		}
+		switch msg.Type {
+		case "stream":
+			srv.mu.Lock()
+			if srv.sink == nil {
+				srv.mu.Unlock()
 				c.send(map[string]any{"type": "error", "message": "the camera device isn't ready on the computer (" + srv.cfg.device + ")"})
 				continue
 			}
-			sdp, s, err := srv.answer(msg.SDP)
+			s, err := srv.newSession(c)
 			if err != nil {
-				log.Printf("phone: bad offer: %v", err)
+				srv.mu.Unlock()
+				log.Printf("decoder: %v", err)
 				c.send(map[string]any{"type": "error", "message": err.Error()})
 				continue
 			}
-			srv.mu.Lock()
 			old := srv.sess
 			srv.sess = s
 			srv.sink.setLive(true)
@@ -334,15 +351,17 @@ func (srv *server) ws(w http.ResponseWriter, r *http.Request) {
 			srv.broadcastStateLocked()
 			srv.mu.Unlock()
 			if old != nil {
-				go old.close()
+				if old.c != c {
+					go old.c.send(map[string]any{"type": "stop"})
+				}
+				old.close()
 			}
-			c.send(map[string]any{"type": "answer", "sdp": sdp})
-			log.Print("phone: stream starting")
+			log.Printf("phone: streaming %dx%d %s", msg.Width, msg.Height, msg.Codec)
 		case "stop":
 			srv.mu.Lock()
 			s := srv.sess
 			srv.mu.Unlock()
-			if s != nil {
+			if s != nil && s.c == c {
 				srv.endSession(s)
 			}
 		}

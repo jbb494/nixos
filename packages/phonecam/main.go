@@ -3,13 +3,13 @@
 // It feeds a v4l2loopback device ("iPhone Cam"). While no app has the device open it shows a placeholder
 // frame. When an app (Meet, Zoom, Discord, a browser) opens it, phonecam asks the phone for the camera:
 // the phone's web app, if open, starts straight away; otherwise a Web Push notification goes to the phone,
-// and tapping it opens the web app, which starts the camera and streams it here over WebRTC (H.264).
-// phonecam decodes it with ffmpeg and writes the frames into the device. When the app closes the device,
-// the phone is told to stop.
+// and tapping it opens the web app, which starts the camera, encodes it to H.264 in hardware (WebCodecs) and
+// streams it here on the web app's own WebSocket. phonecam decodes it with ffmpeg and writes the frames into
+// the device. When the app closes the device, the phone is told to stop.
 //
-// The web app is served on 127.0.0.1 and published on the tailnet by Tailscale Serve (HTTPS with a real
-// certificate, which the phone needs for the camera, service workers and Web Push). The WebRTC media goes
-// over the tailnet too (UDP on the Tailscale interface only).
+// Everything goes over one HTTPS connection: the web app is served on 127.0.0.1 and published on the tailnet
+// by Tailscale Serve (a real certificate, which the phone needs for the camera, service workers and Web
+// Push). Not WebRTC: Safari sends WebRTC's media around VPNs, so it can't reach a tailnet address.
 package main
 
 import (
@@ -28,8 +28,6 @@ type config struct {
 	device     string
 	listen     string
 	publicURL  string
-	udpPort    int
-	iface      string
 	width      int
 	height     int
 	fps        int
@@ -45,8 +43,6 @@ func main() {
 	flag.StringVar(&cfg.listen, "listen", "127.0.0.1:18480", "HTTP address for the web app (put Tailscale Serve in front)")
 	flag.StringVar(&cfg.publicURL, "public-url", "", "the web app's HTTPS URL as the phone sees it (default: this machine's tailnet name, -https-port)")
 	httpsPort := flag.Int("https-port", 8480, "the Tailscale Serve HTTPS port in front of -listen")
-	flag.IntVar(&cfg.udpPort, "udp-port", 8481, "UDP port for WebRTC media")
-	flag.StringVar(&cfg.iface, "interface", "tailscale0", "network interface WebRTC media may use")
 	flag.IntVar(&cfg.width, "width", 1920, "output width")
 	flag.IntVar(&cfg.height, "height", 1080, "output height")
 	flag.IntVar(&cfg.fps, "fps", 30, "output frame rate")

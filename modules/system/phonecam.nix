@@ -1,7 +1,8 @@
 { config, pkgs, ... }:
 
 # phonecam: the iPhone as a webcam ("iPhone Cam", /dev/video11). When an app opens the camera, the phone gets a
-# notification; tapping it opens the iPhone Cam web app, which streams the phone's camera here over WebRTC.
+# notification; tapping it opens the iPhone Cam web app, which streams the phone's camera here (H.264 on the web app's
+# WebSocket, through Tailscale Serve: one HTTPS connection over the tailnet, no other port).
 #
 # On the phone, once per machine: open https://<host>.<tailnet>.ts.net:8480 in Safari (Tailscale on), Share > Add to
 # Home Screen, open it from the Home Screen and tap "Enable notifications". Only this machine's owner's tailnet login
@@ -12,7 +13,6 @@ let
   device = "/dev/video11";
   httpsPort = "8480"; # the web app, on the tailnet (Tailscale Serve's HTTPS: the phone needs a real certificate)
   localPort = "18480"; # where phonecam serves it, on localhost only
-  udpPort = "8481"; # WebRTC media, on tailscale0 only (a trusted interface in the firewall)
 in
 {
   boot.extraModulePackages = [ config.boot.kernelPackages.v4l2loopback ];
@@ -65,7 +65,7 @@ in
     unitConfig.ConditionUser = "jbellavista";
     restartTriggers = [ phonecam ];
     serviceConfig = {
-      ExecStart = "${phonecam}/bin/phonecam -device ${device} -listen 127.0.0.1:${localPort} -https-port ${httpsPort} -udp-port ${udpPort}";
+      ExecStart = "${phonecam}/bin/phonecam -device ${device} -listen 127.0.0.1:${localPort} -https-port ${httpsPort}";
       StateDirectory = "phonecam";
       Restart = "always";
       RestartSec = 3;
