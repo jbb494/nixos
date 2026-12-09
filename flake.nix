@@ -136,6 +136,7 @@
         opencode2 = pkgs.callPackage ./packages/opencode2.nix { npmMeta = inputs.opencode2-npm; };
         opencode-desktop = pkgs.callPackage ./packages/opencode-desktop.nix { };
         raddebugger = pkgs.callPackage ./packages/raddebugger.nix { };
+        deadbolt = pkgs.callPackage ./packages/deadbolt.nix { };
         clean-cam = pkgs.callPackage ./packages/clean-cam.nix { };
         install-evo15 = pkgs.callPackage ./apps/install-evo15.nix {
           diskoPackage = disko.packages.${system}.disko;

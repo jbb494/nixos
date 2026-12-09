@@ -24,6 +24,7 @@ let
   opencode2 = inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.opencode2;
   opencodeDesktop = inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.opencode-desktop;
   raddebugger = inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.raddebugger;
+  deadbolt = inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.deadbolt;
   opencode = pkgs.runCommand "opencode" { } ''
     mkdir -p $out/bin
     ln -s ${opencode2}/bin/opencode2 $out/bin/opencode
@@ -975,6 +976,7 @@ in
       inputs.claude-desktop.packages.${pkgs.stdenv.hostPlatform.system}.default
       clang
       cmake
+      deadbolt
       delta
       masterPkgs.discord
       docker-compose
@@ -1236,7 +1238,15 @@ in
     };
   };
 
-  home.file.".ssh/config".force = true;
+  # Install ~/.ssh/config as a real 0600 file owned by us instead of a symlink
+  # into the root-owned Nix store. OpenSSH accepts root-owned configs, but agent
+  # sandboxes (OpenCode/Claude) map root to "nobody", so ssh there refused the
+  # symlinked file with "Bad owner or permissions" and git-over-SSH failed.
+  home.file.".ssh/config".enable = false;
+  home.activation.sshConfig = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    run rm -f "$HOME/.ssh/config"
+    run install -m 600 ${config.home.file.".ssh/config".source} "$HOME/.ssh/config"
+  '';
 
   programs.rofi = {
     enable = true;
