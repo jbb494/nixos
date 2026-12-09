@@ -190,6 +190,7 @@ function render() {
   ui.dot.className = live ? 'live' : server.wanted ? 'wanted' : '';
   ui.status.textContent =
     !connected ? "Can't reach the computer. Is Tailscale on?"
+    : server.device === false ? "The computer's iPhone Cam device isn't ready yet."
     : error ? error
     : starting ? 'Starting the camera…'
     : live ? 'Streaming to the computer. Keep this app open.'

@@ -30,6 +30,12 @@ in
       RemainAfterExit = true;
     };
     script = ''
+      if [ ! -e /dev/v4l2loopback ]; then
+        # /lib/modules is the booted system's: a module added by a switch is only there after a reboot, so load it from
+        # the current system (same kernel) when the plain modprobe can't find it.
+        ${pkgs.kmod}/bin/modprobe v4l2loopback 2>/dev/null \
+          || ${pkgs.kmod}/bin/modprobe -d /run/current-system/kernel-modules v4l2loopback
+      fi
       [ -e ${device} ] || ${config.boot.kernelPackages.v4l2loopback.bin}/bin/v4l2loopback-ctl add -n "iPhone Cam" -x 1 ${device}
     '';
   };

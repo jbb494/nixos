@@ -49,7 +49,6 @@ func (c *client) send(v any) {
 }
 
 func run(cfg config) error {
-	waitForDevice(cfg.device)
 	push, err := newPusher(cfg.stateDir, cfg.publicURL)
 	if err != nil {
 		return err
@@ -58,23 +57,30 @@ func run(cfg config) error {
 	if err != nil {
 		return err
 	}
+	srv := &server{cfg: cfg, api: api, push: push, clients: map[*client]bool{}}
+	errc := make(chan error, 3)
+	// The web app is up from the start, so the phone can say what's wrong while the device is missing.
+	go func() { errc <- http.ListenAndServe(cfg.listen, srv.routes()) }()
+	log.Printf("phonecam: web app on %s (%s, for %v); media on %s udp/%d",
+		cfg.listen, cfg.publicURL, cfg.allowUsers, cfg.iface, cfg.udpPort)
+
+	waitForDevice(cfg.device)
 	sk, err := startSink(cfg)
 	if err != nil {
 		return err
 	}
-	srv := &server{cfg: cfg, api: api, sink: sk, push: push, clients: map[*client]bool{}}
-
+	srv.mu.Lock()
+	srv.sink = sk
+	srv.broadcastStateLocked()
+	srv.mu.Unlock()
 	waiting := placeholder(cfg.width, cfg.height, "iPhone Cam", "Waiting for the phone: tap the notification on your iPhone")
 	lost := placeholder(cfg.width, cfg.height, "iPhone Cam", "The phone stopped sending video", "Keep the iPhone Cam app open, with the screen on")
-	errc := make(chan error, 3)
 	go func() { errc <- sk.run(waiting, lost) }()
 	exclude := map[int]bool{os.Getpid(): true, sk.cmd.Process.Pid: true}
 	go func() {
 		errc <- watchConsumers(cfg.device, func() map[int]bool { return exclude }, srv.consumersChanged)
 	}()
-	go func() { errc <- http.ListenAndServe(cfg.listen, srv.routes()) }()
-	log.Printf("phonecam: feeding %s at %dx%d; web app on %s (%s, for %v); media on %s udp/%d",
-		cfg.device, cfg.width, cfg.height, cfg.listen, cfg.publicURL, cfg.allowUsers, cfg.iface, cfg.udpPort)
+	log.Printf("phonecam: feeding %s at %dx%d", cfg.device, cfg.width, cfg.height)
 	return <-errc
 }
 
@@ -159,7 +165,7 @@ func (srv *server) notify(force bool) error {
 }
 
 func (srv *server) stateLocked() map[string]any {
-	return map[string]any{"type": "state", "wanted": srv.wanted, "streaming": srv.sess != nil, "push": srv.push.subscribed()}
+	return map[string]any{"type": "state", "wanted": srv.wanted, "streaming": srv.sess != nil, "push": srv.push.subscribed(), "device": srv.sink != nil}
 }
 
 func (srv *server) broadcastStateLocked() { srv.broadcastLocked(srv.stateLocked()) }
@@ -304,6 +310,13 @@ func (srv *server) ws(w http.ResponseWriter, r *http.Request) {
 		conn.SetReadDeadline(time.Now().Add(60 * time.Second))
 		switch msg.Type {
 		case "offer":
+			srv.mu.Lock()
+			ready := srv.sink != nil
+			srv.mu.Unlock()
+			if !ready {
+				c.send(map[string]any{"type": "error", "message": "the camera device isn't ready on the computer (" + srv.cfg.device + ")"})
+				continue
+			}
 			sdp, s, err := srv.answer(msg.SDP)
 			if err != nil {
 				log.Printf("phone: bad offer: %v", err)
