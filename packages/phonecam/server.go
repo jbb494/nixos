@@ -186,11 +186,22 @@ func (srv *server) routes() http.Handler {
 	mux := http.NewServeMux()
 	static, _ := fs.Sub(webFiles, "web")
 	files := http.FileServer(http.FS(static))
+	// The page and the manifest carry this machine's name: the phone has one home-screen app per computer.
+	host := strings.SplitN(strings.TrimPrefix(srv.cfg.publicURL, "https://"), ".", 2)[0]
+	named := func(file, ctype string) http.HandlerFunc {
+		b, _ := fs.ReadFile(static, file)
+		b = []byte(strings.ReplaceAll(string(b), "{{HOST}}", host))
+		return func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("Content-Type", ctype)
+			w.Write(b)
+		}
+	}
+	mux.HandleFunc("GET /{$}", named("index.html", "text/html; charset=utf-8"))
+	mux.HandleFunc("GET /index.html", named("index.html", "text/html; charset=utf-8"))
+	mux.HandleFunc("GET /manifest.webmanifest", named("manifest.webmanifest", "application/manifest+json"))
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
-		if strings.HasSuffix(r.URL.Path, ".webmanifest") {
-			w.Header().Set("Content-Type", "application/manifest+json")
-		}
 		files.ServeHTTP(w, r)
 	})
 	icons := map[string][]byte{"/icon-192.png": iconPNG(192), "/icon-512.png": iconPNG(512), "/apple-touch-icon.png": iconPNG(180)}

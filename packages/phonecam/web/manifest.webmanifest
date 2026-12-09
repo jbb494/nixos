@@ -1,6 +1,6 @@
 {
-  "name": "iPhone Cam",
-  "short_name": "iPhone Cam",
+  "name": "iPhone Cam · {{HOST}}",
+  "short_name": "Cam {{HOST}}",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

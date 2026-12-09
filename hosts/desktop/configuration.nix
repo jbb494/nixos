@@ -15,6 +15,7 @@
     ../../modules/desktop/hyprland.nix
     ../../modules/desktop/t3code.nix
     ../../modules/keyboard/ergodox-dvorak.nix
+    ../../modules/system/phonecam.nix
     inputs.eve-protocol-observatory.nixosModules.default
   ];
 
@@ -23,6 +24,9 @@
   console.keyMap = pkgs.lib.mkForce "dvorak";
 
   boot = {
+    # No loopback cameras of its own: v4l2loopback (loaded for iPhone Cam, see phonecam.nix) would otherwise make a
+    # default "Dummy video device" too.
+    extraModprobeConfig = "options v4l2loopback devices=0";
     loader.systemd-boot.enable = lib.mkForce false;
     lanzaboote = {
       enable = true;

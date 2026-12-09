@@ -3,8 +3,9 @@
 # phonecam: the iPhone as a webcam ("iPhone Cam", /dev/video11). When an app opens the camera, the phone gets a
 # notification; tapping it opens the iPhone Cam web app, which streams the phone's camera here over WebRTC.
 #
-# On the phone, once: open https://evo15.<tailnet>.ts.net:8480 in Safari (Tailscale on), Share > Add to Home Screen,
-# open it from the Home Screen and tap "Enable notifications". Only this machine's owner's tailnet login may use it.
+# On the phone, once per machine: open https://<host>.<tailnet>.ts.net:8480 in Safari (Tailscale on), Share > Add to
+# Home Screen, open it from the Home Screen and tap "Enable notifications". Only this machine's owner's tailnet login
+# may use it.
 let
   phonecam = pkgs.callPackage ../../packages/phonecam.nix { tailscale = config.services.tailscale.package; };
   ts = "${config.services.tailscale.package}/bin/tailscale";
@@ -14,9 +15,12 @@ let
   udpPort = "8481"; # WebRTC media, on tailscale0 only (a trusted interface in the firewall)
 in
 {
-  # A second v4l2loopback device next to Clean Cam (/dev/video10). Added at runtime rather than through the module's
-  # options, so it appears on a switch without reloading the module (which would cut Clean Cam). exclusive_caps=1 so
-  # Chromium/Electron apps list it.
+  boot.extraModulePackages = [ config.boot.kernelPackages.v4l2loopback ];
+  boot.kernelModules = [ "v4l2loopback" ];
+
+  # The iPhone Cam v4l2loopback device. Added at runtime rather than through the module's options, so it appears on a
+  # switch without reloading the module (which would cut any other loopback camera, like evo15's Clean Cam).
+  # exclusive_caps=1 so Chromium/Electron apps list it.
   systemd.services.phonecam-device = {
     description = "iPhone Cam v4l2loopback device (${device})";
     after = [ "systemd-modules-load.service" ];
