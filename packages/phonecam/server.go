@@ -2,6 +2,7 @@ package main
 
 import (
 	"embed"
+	"errors"
 	"encoding/json"
 	"io/fs"
 	"log"
@@ -94,7 +95,9 @@ func (srv *server) consumersChanged(inUse bool) {
 		srv.debounce.Stop()
 		srv.debounce = nil
 	}
-	if inUse == srv.wanted {
+	// Every open counts, also one while the camera is still "wanted" from before (an app that turned its camera
+	// off and on within stopAfter): if the phone isn't streaming, it's asked again.
+	if !inUse && !srv.wanted {
 		return
 	}
 	delay := stopAfter
@@ -104,8 +107,12 @@ func (srv *server) consumersChanged(inUse bool) {
 	srv.debounce = time.AfterFunc(delay, func() {
 		srv.mu.Lock()
 		defer srv.mu.Unlock()
-		if srv.inUse == inUse && srv.wanted != inUse {
+		switch {
+		case srv.inUse != inUse:
+		case srv.wanted != inUse:
 			srv.setWantedLocked(inUse)
+		case inUse && srv.sess == nil:
+			srv.askPhoneLocked()
 		}
 	})
 }
@@ -117,24 +124,7 @@ func (srv *server) setWantedLocked(w bool) {
 		srv.pushTimer = nil
 	}
 	if w {
-		log.Print("camera wanted: asking the phone")
-		srv.broadcastLocked(map[string]any{"type": "start"})
-		if srv.sess == nil {
-			// An open web app starts on the message above; if none is open (or it doesn't start in a few
-			// seconds, e.g. it's in the background), notify the phone.
-			wait := 3 * time.Second
-			if len(srv.clients) == 0 {
-				wait = 0
-			}
-			srv.pushTimer = time.AfterFunc(wait, func() {
-				srv.mu.Lock()
-				need := srv.wanted && srv.sess == nil
-				srv.mu.Unlock()
-				if need {
-					srv.notify(false)
-				}
-			})
-		}
+		srv.askPhoneLocked()
 	} else {
 		log.Print("camera no longer wanted: stopping the phone")
 		srv.broadcastLocked(map[string]any{"type": "stop"})
@@ -147,9 +137,37 @@ func (srv *server) setWantedLocked(w bool) {
 	srv.broadcastStateLocked()
 }
 
+// askPhoneLocked asks for the camera: an open web app starts on the "start" message; if none is open (or it
+// doesn't start within a few seconds, e.g. it's in the background), the phone gets a notification.
+func (srv *server) askPhoneLocked() {
+	log.Print("camera wanted: asking the phone")
+	srv.broadcastLocked(map[string]any{"type": "start"})
+	if srv.sess != nil {
+		return
+	}
+	if srv.pushTimer != nil {
+		srv.pushTimer.Stop()
+	}
+	wait := 3 * time.Second
+	if len(srv.clients) == 0 {
+		wait = 0
+	}
+	srv.pushTimer = time.AfterFunc(wait, func() {
+		srv.mu.Lock()
+		need := srv.wanted && srv.sess == nil
+		srv.mu.Unlock()
+		if need {
+			srv.notify(false)
+		}
+	})
+}
+
 func (srv *server) notify(force bool) error {
 	err := srv.push.send(notice{Title: "Camera needed", Body: "Tap to use your iPhone as the camera.", URL: "/?start=1"}, force)
-	if err != nil {
+	if errors.Is(err, errRecentlySent) {
+		log.Printf("push: %v", err)
+		return nil
+	} else if err != nil {
 		log.Printf("push: %v", err)
 	} else {
 		log.Print("push: sent")

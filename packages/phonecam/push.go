@@ -83,6 +83,8 @@ func (p *pusher) saveLocked() error {
 	return writeJSON(filepath.Join(p.dir, "subscriptions.json"), p.subs)
 }
 
+var errRecentlySent = errors.New("skipped, one was sent less than 10 s ago")
+
 type notice struct {
 	Title string `json:"title"`
 	Body  string `json:"body"`
@@ -90,15 +92,17 @@ type notice struct {
 }
 
 // send notifies every subscribed device. Unless forced, it sends at most one notification per
-// minInterval, so an app that keeps reopening the camera can't flood the phone.
+// minInterval (test notifications aside), so an app that keeps reopening the camera can't flood the phone.
 func (p *pusher) send(n notice, force bool) error {
-	const minInterval = 20 * time.Second
+	const minInterval = 10 * time.Second
 	p.mu.Lock()
-	if !force && time.Since(p.lastSent) < minInterval {
-		p.mu.Unlock()
-		return nil
+	if !force {
+		if time.Since(p.lastSent) < minInterval {
+			p.mu.Unlock()
+			return errRecentlySent
+		}
+		p.lastSent = time.Now() // test notifications (forced) don't hold back the real ones
 	}
-	p.lastSent = time.Now()
 	subs := append([]webpush.Subscription(nil), p.subs...)
 	p.mu.Unlock()
 	if len(subs) == 0 {
