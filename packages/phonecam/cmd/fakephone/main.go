@@ -67,7 +67,7 @@ func main() {
 	}
 
 	enc := exec.Command("ffmpeg", "-loglevel", "error", "-re", "-f", "lavfi", "-i", "testsrc2=size="+*size+":rate=30",
-		"-t", "60", "-c:v", "libx264", "-profile:v", "baseline", "-tune", "zerolatency", "-g", "60", "-b:v", "4M",
+		"-t", "60", "-c:v", "libx264", "-profile:v", "baseline", "-tune", "zerolatency", "-x264-params", "sliced-threads=0", "-g", "60", "-b:v", "4M",
 		"-bsf:v", "h264_mp4toannexb", "-f", "h264", "pipe:1")
 	enc.Stderr = os.Stderr
 	out, _ := enc.StdoutPipe()
