@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="iPhone Cam">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<title>iPhone Cam</title>
+<style>
+  :root { color-scheme: dark; --fg: #f2f4f8; --dim: #9aa3b2; --accent: #3d7bfd; --bad: #ff6b6b; --ok: #3ecf8e; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #000; color: var(--fg);
+    font: 16px/1.4 -apple-system, system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
+  body { display: flex; flex-direction: column; padding: env(safe-area-inset-top) 16px env(safe-area-inset-bottom); }
+  header { display: flex; align-items: center; gap: 10px; padding: 14px 0 10px; }
+  header h1 { font-size: 18px; margin: 0; flex: 1; }
+  #dot { width: 10px; height: 10px; border-radius: 50%; background: var(--dim); }
+  #dot.live { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  #dot.wanted { background: #f5b942; }
+  #status { color: var(--dim); font-size: 14px; min-height: 20px; }
+  #stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; margin: 10px 0; }
+  video { width: 100%; max-height: 100%; border-radius: 14px; background: #111; object-fit: contain; }
+  .row { display: flex; gap: 10px; padding-bottom: 14px; flex-wrap: wrap; }
+  button { flex: 1; min-width: 120px; font: inherit; font-weight: 600; color: var(--fg); background: #1d2230;
+    border: 0; border-radius: 12px; padding: 14px 10px; }
+  button.primary { background: var(--accent); }
+  button.danger { background: #4a1f25; color: #ffc9c9; }
+  button[hidden], .card[hidden] { display: none; }
+  .card { background: #11151f; border-radius: 14px; padding: 14px; margin-bottom: 12px; color: var(--dim); font-size: 14px; }
+  .card b { color: var(--fg); }
+  #blackout { position: fixed; inset: 0; background: #000; display: none; align-items: flex-end; justify-content: center;
+    padding-bottom: 40px; color: #333; font-size: 13px; z-index: 10; }
+  #blackout.on { display: flex; }
+</style>
+</head>
+<body>
+  <header>
+    <div id="dot"></div>
+    <h1>iPhone Cam</h1>
+  </header>
+  <div id="status">Connecting…</div>
+
+  <div class="card" id="install" hidden>
+    <b>Install this first.</b> Tap the Share button, then <b>Add to Home Screen</b>, and open iPhone Cam from your
+    Home Screen. Notifications only work from there.
+  </div>
+  <div class="card" id="notify-card" hidden>
+    <b>Turn on notifications</b> so your computer can call for the camera when an app needs it.
+    <div class="row" style="padding:10px 0 0"><button class="primary" id="notify">Enable notifications</button></div>
+  </div>
+
+  <div id="stage"><video id="preview" playsinline muted autoplay></video></div>
+
+  <div class="row">
+    <button class="primary" id="start">Start camera</button>
+    <button class="danger" id="stop" hidden>Stop</button>
+    <button id="flip">Flip camera</button>
+  </div>
+  <div class="row">
+    <button id="dark" hidden>Black screen</button>
+    <button id="test" hidden>Send a test notification</button>
+  </div>
+
+  <div id="blackout">Streaming. Tap to show the camera.</div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

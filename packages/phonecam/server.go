@@ -1,0 +1,326 @@
+package main
+
+import (
+	"embed"
+	"encoding/json"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	webpush "github.com/SherClockHolmes/webpush-go"
+	"github.com/gorilla/websocket"
+	"github.com/pion/webrtc/v4"
+)
+
+//go:embed web
+var webFiles embed.FS
+
+type server struct {
+	cfg  config
+	api  *webrtc.API
+	sink *sink
+	push *pusher
+
+	mu        sync.Mutex
+	clients   map[*client]bool
+	sess      *session
+	inUse     bool        // some app has the device open right now
+	wanted    bool        // ... and has kept it open long enough to count (debounced)
+	debounce  *time.Timer //
+	pushTimer *time.Timer
+}
+
+type client struct {
+	conn *websocket.Conn
+	mu   sync.Mutex
+}
+
+func (c *client) send(v any) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+	c.conn.WriteJSON(v)
+}
+
+func run(cfg config) error {
+	waitForDevice(cfg.device)
+	push, err := newPusher(cfg.stateDir, cfg.publicURL)
+	if err != nil {
+		return err
+	}
+	api, err := newAPI(cfg)
+	if err != nil {
+		return err
+	}
+	sk, err := startSink(cfg)
+	if err != nil {
+		return err
+	}
+	srv := &server{cfg: cfg, api: api, sink: sk, push: push, clients: map[*client]bool{}}
+
+	waiting := placeholder(cfg.width, cfg.height, "iPhone Cam", "Waiting for the phone: tap the notification on your iPhone")
+	lost := placeholder(cfg.width, cfg.height, "iPhone Cam", "The phone stopped sending video", "Keep the iPhone Cam app open, with the screen on")
+	errc := make(chan error, 3)
+	go func() { errc <- sk.run(waiting, lost) }()
+	exclude := map[int]bool{os.Getpid(): true, sk.cmd.Process.Pid: true}
+	go func() {
+		errc <- watchConsumers(cfg.device, func() map[int]bool { return exclude }, srv.consumersChanged)
+	}()
+	go func() { errc <- http.ListenAndServe(cfg.listen, srv.routes()) }()
+	log.Printf("phonecam: feeding %s at %dx%d; web app on %s (%s, for %v); media on %s udp/%d",
+		cfg.device, cfg.width, cfg.height, cfg.listen, cfg.publicURL, cfg.allowUsers, cfg.iface, cfg.udpPort)
+	return <-errc
+}
+
+// consumersChanged debounces the device's users: an app must hold the camera for a moment before the phone
+// is asked (apps and PipeWire open every camera briefly just to list it), and the phone is only told to stop
+// after the camera has been free for a while (an app switching cameras or restarting its preview).
+func (srv *server) consumersChanged(inUse bool) {
+	const startAfter, stopAfter = 700 * time.Millisecond, 5 * time.Second
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	srv.inUse = inUse
+	if inUse {
+		log.Print("device: an app opened the camera")
+	} else {
+		log.Print("device: no app is using the camera")
+	}
+	if srv.debounce != nil {
+		srv.debounce.Stop()
+		srv.debounce = nil
+	}
+	if inUse == srv.wanted {
+		return
+	}
+	delay := stopAfter
+	if inUse {
+		delay = startAfter
+	}
+	srv.debounce = time.AfterFunc(delay, func() {
+		srv.mu.Lock()
+		defer srv.mu.Unlock()
+		if srv.inUse == inUse && srv.wanted != inUse {
+			srv.setWantedLocked(inUse)
+		}
+	})
+}
+
+func (srv *server) setWantedLocked(w bool) {
+	srv.wanted = w
+	if srv.pushTimer != nil {
+		srv.pushTimer.Stop()
+		srv.pushTimer = nil
+	}
+	if w {
+		log.Print("camera wanted: asking the phone")
+		srv.broadcastLocked(map[string]any{"type": "start"})
+		if srv.sess == nil {
+			// An open web app starts on the message above; if none is open (or it doesn't start in a few
+			// seconds, e.g. it's in the background), notify the phone.
+			wait := 3 * time.Second
+			if len(srv.clients) == 0 {
+				wait = 0
+			}
+			srv.pushTimer = time.AfterFunc(wait, func() {
+				srv.mu.Lock()
+				need := srv.wanted && srv.sess == nil
+				srv.mu.Unlock()
+				if need {
+					srv.notify(false)
+				}
+			})
+		}
+	} else {
+		log.Print("camera no longer wanted: stopping the phone")
+		srv.broadcastLocked(map[string]any{"type": "stop"})
+		if s := srv.sess; s != nil {
+			srv.sess = nil
+			srv.sink.setLive(false)
+			go s.close()
+		}
+	}
+	srv.broadcastStateLocked()
+}
+
+func (srv *server) notify(force bool) error {
+	err := srv.push.send(notice{Title: "Camera needed", Body: "Tap to use your iPhone as the camera.", URL: "/?start=1"}, force)
+	if err != nil {
+		log.Printf("push: %v", err)
+	} else {
+		log.Print("push: sent")
+	}
+	return err
+}
+
+func (srv *server) stateLocked() map[string]any {
+	return map[string]any{"type": "state", "wanted": srv.wanted, "streaming": srv.sess != nil, "push": srv.push.subscribed()}
+}
+
+func (srv *server) broadcastStateLocked() { srv.broadcastLocked(srv.stateLocked()) }
+
+func (srv *server) broadcastLocked(v any) {
+	for c := range srv.clients {
+		go c.send(v)
+	}
+}
+
+func (srv *server) endSession(s *session) {
+	srv.mu.Lock()
+	if srv.sess == s {
+		srv.sess = nil
+		srv.sink.setLive(false)
+		srv.broadcastStateLocked()
+		log.Print("phone: stream ended")
+	}
+	srv.mu.Unlock()
+	s.close()
+}
+
+func (srv *server) routes() http.Handler {
+	mux := http.NewServeMux()
+	static, _ := fs.Sub(webFiles, "web")
+	files := http.FileServer(http.FS(static))
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		if strings.HasSuffix(r.URL.Path, ".webmanifest") {
+			w.Header().Set("Content-Type", "application/manifest+json")
+		}
+		files.ServeHTTP(w, r)
+	})
+	icons := map[string][]byte{"/icon-192.png": iconPNG(192), "/icon-512.png": iconPNG(512), "/apple-touch-icon.png": iconPNG(180)}
+	for path, png := range icons {
+		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "image/png")
+			w.Write(png)
+		})
+	}
+	mux.HandleFunc("GET /api/config", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]string{"vapidPublicKey": srv.push.publicKey()})
+	})
+	mux.HandleFunc("POST /api/subscribe", func(w http.ResponseWriter, r *http.Request) {
+		var s webpush.Subscription
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&s); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if err := srv.push.add(s); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		srv.mu.Lock()
+		srv.broadcastStateLocked()
+		srv.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /api/test-push", func(w http.ResponseWriter, r *http.Request) {
+		if err := srv.notify(true); err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /ws", srv.ws)
+	return srv.allowed(mux)
+}
+
+// allowed lets through requests from this machine itself, and over Tailscale Serve only the configured
+// tailnet users (Serve names the caller in Tailscale-User-Login).
+func (srv *server) allowed(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(srv.cfg.allowUsers) > 0 {
+			host, _, _ := net.SplitHostPort(r.RemoteAddr)
+			local := r.Header.Get("X-Forwarded-For") == "" && net.ParseIP(host).IsLoopback()
+			if !local && !slices.Contains(srv.cfg.allowUsers, r.Header.Get("Tailscale-User-Login")) {
+				http.Error(w, "not allowed", http.StatusForbidden)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (srv *server) ws(w http.ResponseWriter, r *http.Request) {
+	up := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool {
+		o := r.Header.Get("Origin")
+		return o == "" || o == strings.TrimSuffix(srv.cfg.publicURL, "/")
+	}}
+	conn, err := up.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	c := &client{conn: conn}
+	srv.mu.Lock()
+	srv.clients[c] = true
+	state := srv.stateLocked()
+	srv.mu.Unlock()
+	c.send(state)
+	defer func() {
+		srv.mu.Lock()
+		delete(srv.clients, c)
+		srv.mu.Unlock()
+		conn.Close()
+	}()
+	// Keep the socket alive through Tailscale Serve and notice dead phones.
+	conn.SetReadDeadline(time.Now().Add(60 * time.Second))
+	conn.SetPongHandler(func(string) error { conn.SetReadDeadline(time.Now().Add(60 * time.Second)); return nil })
+	go func() {
+		t := time.NewTicker(20 * time.Second)
+		defer t.Stop()
+		for range t.C {
+			c.mu.Lock()
+			err := conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(5*time.Second))
+			c.mu.Unlock()
+			if err != nil {
+				return
+			}
+		}
+	}()
+
+	for {
+		var msg struct {
+			Type string `json:"type"`
+			SDP  string `json:"sdp"`
+		}
+		if err := conn.ReadJSON(&msg); err != nil {
+			return
+		}
+		conn.SetReadDeadline(time.Now().Add(60 * time.Second))
+		switch msg.Type {
+		case "offer":
+			sdp, s, err := srv.answer(msg.SDP)
+			if err != nil {
+				log.Printf("phone: bad offer: %v", err)
+				c.send(map[string]any{"type": "error", "message": err.Error()})
+				continue
+			}
+			srv.mu.Lock()
+			old := srv.sess
+			srv.sess = s
+			srv.sink.setLive(true)
+			if srv.pushTimer != nil {
+				srv.pushTimer.Stop()
+				srv.pushTimer = nil
+			}
+			srv.broadcastStateLocked()
+			srv.mu.Unlock()
+			if old != nil {
+				go old.close()
+			}
+			c.send(map[string]any{"type": "answer", "sdp": sdp})
+			log.Print("phone: stream starting")
+		case "stop":
+			srv.mu.Lock()
+			s := srv.sess
+			srv.mu.Unlock()
+			if s != nil {
+				srv.endSession(s)
+			}
+		}
+	}
+}
