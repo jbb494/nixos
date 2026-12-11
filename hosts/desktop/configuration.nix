@@ -14,6 +14,7 @@
     ../../modules/system/workstation.nix
     ../../modules/desktop/hyprland.nix
     ../../modules/desktop/t3code.nix
+    ./t3-queue-evo15.nix
     ../../modules/keyboard/ergodox-dvorak.nix
     ../../modules/system/phonecam.nix
     inputs.eve-protocol-observatory.nixosModules.default

@@ -15,6 +15,12 @@ red "T3 tray broken: ..." entry saying what no longer matches.
 Settling uses the server's MCP endpoint (a 30-day "mcp-client" token); the
 feed uses a separate read-only token. Both are cached under
 $XDG_STATE_HOME/t3-queue/.
+
+By default it follows the local server (~/.t3). With
+$XDG_CONFIG_HOME/t3-queue/server.json ({"origin": "https://...", "ssh": "host"})
+it follows another machine's server instead: the feed and MCP go to `origin`,
+and tokens and the environment id come from `t3` on `ssh` (tokens can only be
+issued on the server's machine).
 """
 
 import asyncio
@@ -40,6 +46,11 @@ STATE_DIR = os.path.join(
 )
 TOKEN_FILE = os.path.join(STATE_DIR, "token")
 FEED_TOKEN_FILE = os.path.join(STATE_DIR, "feed-token")
+SERVER_CONFIG = os.path.join(
+    os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")), "t3-queue", "server.json"
+)
+# `t3` on the remote server's machine (NixOS).
+REMOTE_T3 = "/run/current-system/sw/bin/t3"
 QUEUE_FILE = os.path.join(
     os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "t3-done-queue.json"
 )
@@ -60,22 +71,61 @@ class AuthError(Exception):
     pass
 
 
+def remote_server():
+    """{"origin", "ssh"} when following another machine's server, else None."""
+    try:
+        with open(SERVER_CONFIG) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return None
+
+
+def t3_command(args):
+    remote = remote_server()
+    if remote:
+        return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", remote["ssh"],
+                shlex.join([REMOTE_T3, *args])]
+    return [T3, *args]
+
+
 def server_origin():
+    remote = remote_server()
+    if remote:
+        return remote["origin"].rstrip("/")
     with open(RUNTIME_STATE) as f:
         return json.load(f)["origin"]
 
 
 def environment_id():
-    with open(ENVIRONMENT_ID_FILE) as f:
-        return f.read().strip()
+    remote = remote_server()
+    if not remote:
+        with open(ENVIRONMENT_ID_FILE) as f:
+            return f.read().strip()
+    # Cached per origin: the remote id only changes with a new ~/.t3 there.
+    cache = os.path.join(STATE_DIR, "environment-id")
+    try:
+        with open(cache) as f:
+            origin, env = f.read().split()
+            if origin == remote["origin"]:
+                return env
+    except (FileNotFoundError, ValueError):
+        pass
+    env = subprocess.run(
+        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", remote["ssh"],
+         "cat ~/.t3/userdata/environment-id"],
+        capture_output=True, text=True, check=True).stdout.strip()
+    os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
+    with open(cache, "w") as f:
+        f.write(f"{remote['origin']} {env}\n")
+    return env
 
 
 def issue_token(path=TOKEN_FILE, subject="mcp-client", scopes=("orchestration:read", "orchestration:operate")):
-    args = [T3, "auth", "session", "issue", "--subject", subject, "--ttl", "30d",
+    args = ["auth", "session", "issue", "--subject", subject, "--ttl", "30d",
             "--label", "t3-queue", "--token-only"]
     for scope in scopes:
         args += ["--scope", scope]
-    out = subprocess.run(args, capture_output=True, text=True, check=True).stdout.strip()
+    out = subprocess.run(t3_command(args), capture_output=True, text=True, check=True).stdout.strip()
     os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:

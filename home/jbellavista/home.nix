@@ -181,6 +181,7 @@ let
     runtimeInputs = with pkgs; [
       fzf
       hyprland
+      openssh # a remote server's tokens (t3-queue/server.json, e.g. hosts/desktop/t3-queue-evo15.nix)
       (python3.withPackages (ps: [ ps.websockets ]))
     ];
     text = ''
@@ -1073,7 +1074,7 @@ in
         Install.WantedBy = [ "default.target" ];
       };
 
-    # Follows the local T3 Code server live and writes $XDG_RUNTIME_DIR/t3-done-queue.json.
+    # Follows the T3 Code server live (local, or evo15's on desktop) and writes $XDG_RUNTIME_DIR/t3-done-queue.json.
     t3-queue = {
       Unit = {
         Description = "T3 Code attention queue for the shell bar";
